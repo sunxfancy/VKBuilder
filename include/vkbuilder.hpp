@@ -1,21 +1,8 @@
 #pragma once
 #define VULKAN_HPP_DISPATCH_LOADER_DYNAMIC 1
-// Apple dependency libraries are built as Release. Keep Vulkan-Hpp's dispatcher
-// layout identical in Debug consumers; restore the caller's assertion policy.
-#if defined(__APPLE__) && !defined(NDEBUG)
-#include <cassert>
-#pragma push_macro("assert")
-#undef assert
-#define assert(...) ((void)0)
-#define NDEBUG 1
-#define VKB_RESTORE_DEBUG_ASSERT 1
-#endif
+// Keep the caller's assertion policy consistent across the entire Vulkan-Hpp
+// header family. Its dispatcher layout and RAII checks both depend on NDEBUG.
 #include <vulkan/vulkan.hpp>
-#if defined(VKB_RESTORE_DEBUG_ASSERT)
-#undef NDEBUG
-#pragma pop_macro("assert")
-#undef VKB_RESTORE_DEBUG_ASSERT
-#endif
 
 #if defined(VKB_ENABLE_VMA)
 #if !defined(VKB_VMA_HEADER)

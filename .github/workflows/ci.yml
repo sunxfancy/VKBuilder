@@ -45,3 +45,50 @@ jobs:
             ./build/image_view_test
             break
           done
+
+  macos-hpp:
+    name: macOS Vulkan-Hpp (${{ matrix.headers }})
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        headers: [engine-261, sdk]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Engine-pinned Vulkan headers
+        uses: actions/checkout@v4
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 450ead13e1064584da027d91192bd7bfb724640f # v1.3.261
+          path: .ci-vulkan-headers
+          persist-credentials: false
+      - name: Install Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@d17de7e2f5e50efb5d2123efed18497d3c58c533
+        with:
+          vulkan_version: 1.4.357.0
+          destination: ${{ runner.temp }}/VulkanSDK
+          cache: true
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Configure
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$(find "$RUNNER_TEMP/VulkanSDK" -type d -path '*/macOS' -print -quit)"
+          test -n "$sdk"
+          headers="$sdk/include"
+          if [ "${{ matrix.headers }}" = engine-261 ]; then
+            headers="$GITHUB_WORKSPACE/.ci-vulkan-headers/include"
+          fi
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
+            -DVulkan_INCLUDE_DIR="$headers" -DVulkan_LIBRARY="$sdk/lib/libvulkan.dylib"
+          echo "VK_ICD_FILENAMES=$sdk/share/vulkan/icd.d/MoltenVK_icd.json" >> "$GITHUB_ENV"
+      - name: Build contracts and GPU regression
+        run: |
+          cmake --build build --parallel 3 --target \
+            vkb_hpp_debug_builder_first vkb_hpp_debug_raii_first \
+            vkb_hpp_release_builder_first vkb_hpp_release_raii_first \
+            framegraph_test image_view_test
+      - name: Test assertions, include orders and frame graph
+        run: ctest --test-dir build --output-on-failure
+      - name: Test depth-array views on MoltenVK
+        run: ./build/image_view_test
