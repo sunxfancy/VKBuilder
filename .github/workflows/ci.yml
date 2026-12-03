@@ -89,6 +89,6 @@ jobs:
             vkb_hpp_release_builder_first vkb_hpp_release_raii_first \
             framegraph_test image_view_test
       - name: Test assertions, include orders and frame graph
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure -R '^(vkb_hpp_.*|framegraph_test)$'
       - name: Test depth-array views on MoltenVK
         run: ./build/image_view_test
