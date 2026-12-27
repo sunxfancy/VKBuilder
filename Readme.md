@@ -1,40 +1,23 @@
-VkBuilder 便捷的vulkan对象构造器
-================================
+# VKBuilder
 
-## 可选 VMA 支持
+**English** | [简体中文](README.zh-CN.md)
 
-在包含 `vkbuilder.hpp` 前定义 `VKB_ENABLE_VMA`，并将
-`vma/vk_mem_alloc.h` 加入 include path，即可在构建逻辑设备时接入宿主拥有的
-`VmaAllocator`：
+VKBuilder provides fluent C++ builders for Vulkan objects. Start with defaults for common rendering configurations, then override individual settings as needed. Instance and device wrappers carry related handles through the API, reducing repeated arguments. The interfaces express object dependencies so the compiler can catch incompatible calls, and templates reduce boilerplate.
+
+## Optional VMA support
+
+Define `VKB_ENABLE_VMA` before including `vkbuilder.hpp` and add the directory containing `vma/vk_mem_alloc.h` to your include path. Attach an allocator owned by your application to the logical device:
 
 ```cpp
 auto device = physicalDevice.createDevice().build();
 device.attachVmaAllocator(allocator);
 ```
 
-该 device 创建的 `GenericBuffer` 会使用 VMA 分配、映射、flush/invalidate
-和释放内存；传入空 allocator 则保持原生 Vulkan 路径。VKBuilder 不创建或
-销毁 allocator，它必须比由该 device 创建的 VKBuilder 资源活得更久。宿主
-仍需在且仅在一个翻译单元中编译 VMA implementation。
+Buffers created through `GenericBuffer` on this device use VMA for allocation, mapping, flushing, invalidation, and deallocation. A null allocator selects the native Vulkan path. The allocator must outlive the resources that use it. Compile the VMA implementation in exactly one translation unit.
 
+## Usage
 
-我们在使用vulkan时，往往被繁琐的概念和大量的参数设置困扰，这个库的主要目的是创建一套能快速构建Vulkan对象的构造器，使用这些builder可以快速创建常用的，带有良好设计默认参数的，带有常用配置方案的对象。从而可以快速创建可用的渲染流水线。
-
-我们对Instance，Device等对象都进行了包装，将其和其他常用对象打包，使得很多API调用时可以减少参数的使用，尤其是减少参数的传入错误
-
-
-设计思路：
-1. 先提供常用的参数，允许默认构建性能一般但可用的对象，提供接口对构造时进行特化指定
-2. 大量使用流式API
-3. 通过打包其他对象，尽量减少接口调用时的参数
-4. 明确哪些对象和其他对象的约束关系，在接口中体现这种约束关系，尽量使得不符合约束关系的调用无法被编译
-5. 使用模板减少代码量
-
-
-## 使用方法
-
-
-使用VKBuilder可以快速创建实例，设备，渲染界面，交换链等等Vulkan对象。
+The following example shows how the instance, device, swapchain, render pass, and pipeline fit together.
 
 ```cpp
 #define VKB_IMPL
@@ -44,17 +27,17 @@ class Render {
 public:
   void init(void *window) {
 
-    // 首先创建构造器，选择API版本，需要的layer，配置debug messenger
+    // Configure the instance, validation layers, and debug messenger.
     vkb::InstanceBuilder builder;
     inst = builder.require_api_version(1, 0)
                   .request_validation_layers()   // validate correctness
                   .use_default_debug_messenger() // use DebugUtilsMessage
                   .build();
 
-    // 创建surface用于渲染
+    // Create the window surface.
     auto surface = (VkSurfaceKHR)create_surface_glfw(inst.instance, window);
 
-    // 创建一个PhysicalDeviceSelector用来选择渲染设备
+    // Select a physical device that supports the surface.
     vkb::PhysicalDeviceSelector selector{inst};
 
     auto phys = selector.set_surface(surface)
@@ -63,7 +46,7 @@ public:
 
     vkb::DeviceBuilder device_builder{phys};
 
-    // 构造设备
+    // Build the logical device.
     // automatically propagate needed data from instance & physical device
     device = device_builder.build();
 
@@ -72,7 +55,7 @@ public:
   }
 
   void create_swapchain() {
-    // 创建默认交换链
+    // Create the replacement swapchain.
     vkb::SwapchainBuilder swapchain_builder{device};
     auto swap_ret = swapchain_builder.set_old_swapchain(swapchain).build();
     swapchain.destroy();
@@ -80,7 +63,7 @@ public:
   }
 
   void create_pipeline() {
-    // 创建渲染Pass
+    // Create the render pass.
     vkb::RenderPassBuilder renderpass_builder{device};
     renderpass = renderpass_builder
             .addPresentAttachment(swapchain.image_format, vk::AttachmentLoadOp::eClear)
@@ -92,12 +75,12 @@ public:
     auto vert_code = readFile("vert.spv");
     auto frag_code = readFile("frag.spv");
 
-    // 创建渲染流水线
+    // Create the graphics pipeline.
     vkb::PipelineBuilder pipeline_builder{device, swapchain};
     pipeline = pipeline_builder
         .useClassicPipeline(vert_code, frag_code)
         .setVertexInputState(
-          vkb::VertexInputStateBuilder()  // VertexInputStateBuilder 可以根据Vertex上的函数进行创建
+          vkb::VertexInputStateBuilder()  // Read the input layout from Vertex.
             .addInputBinding<Vertex>()
             .addAttributeDescription<Vertex>()
         )
@@ -141,14 +124,15 @@ int main() {
 }
 ```
 
-对于顶点数据结构，只需要创建`getBindingDescription`函数与`getAttributeDescription`函数，就可以将该结构体注册到我们的系统中来。
+Define `getBindingDescription` and `getAttributeDescription` on your vertex type to describe its memory layout to the pipeline builder.
+
 ```cpp
 
   struct Vertex {
     glm::vec2 pos;
     glm::vec3 color;
-    
-    static vk::VertexInputBindingDescription 
+
+    static vk::VertexInputBindingDescription
     getBindingDescription(uint32_t binding) {
       vk::VertexInputBindingDescription bindingDescription{};
       bindingDescription.binding = binding;
@@ -177,7 +161,8 @@ int main() {
   }
 ```
 
-渲染控制也非常轻松：
+Record the draw commands and present the frame:
+
 ```cpp
   void render() {
     present.begin();
@@ -195,13 +180,9 @@ int main() {
   }
 ```
 
-## FrameGraph（渲染图）
+## FrameGraph
 
-从 `0.3` 起提供 `vkb::FrameGraph`（`include/vkbuilder/framegraph.hpp`，可选
-扩展，需显式 `#include "vkbuilder/framegraph.hpp"`）：
-用声明式资源依赖替换手工 pass 排序与 `begin/endSampledLayout` 隐式 layout
-管理，自动推导拓扑顺序与并行 layer、自动生成并合并 barrier、缓存复用
-`VkRenderPass`/`Framebuffer`/command buffer，并支持多线程并行录制。
+Since version 0.3, the optional `vkb::FrameGraph` extension is available by including `vkbuilder/framegraph.hpp`. Declare which resources each pass reads and writes. The graph derives pass order and parallel recording groups, generates and merges barriers, and caches render passes, framebuffers, and command buffers for reuse.
 
 ```cpp
 vkb::FrameGraph graph{&device, 2};
@@ -223,11 +204,12 @@ graph.compile();
 graph.execute();   // acquire -> record -> submit -> present
 ```
 
-详细设计（依赖推导、barrier 合并、并行录制模型、线程契约、限制与路线）见
-[`docs/framegraph.md`](docs/framegraph.md)。单元测试在 `test/framegraph/`，
-纯逻辑测试无需 GPU：`cmake --build <build> --target framegraph_test`。
+See the [FrameGraph design](docs/framegraph.md) for dependency handling, barrier merging, parallel recording, threading requirements, and limitations. Build the GPU-independent logic tests in `test/framegraph/` with `cmake --build <build> --target framegraph_test`.
 
 ## Shader resource binding checks
 
-See [shader binding validation](docs/shader-bindings.md) for optional SPIR-V
-reflection, cross-stage/layout checks, and checked descriptor writes (C++17).
+See [shader binding validation](docs/shader-bindings.md) for optional SPIR-V reflection, cross-stage and layout checks, and checked descriptor writes (C++17).
+
+## License
+
+VKBuilder is licensed under the [MIT License](LICENSE).
